@@ -44,7 +44,7 @@ HOOK="${1:-$AQUI/../hooks/sessionstart-leer.sh}"
 # --- Extraer el bloque 1d del hook real -------------------------------------
 BLOQUE=$(awk '
   /^# ---------- 1d\./ { f=1 }
-  f && /^# ---------- 2\./ { exit }
+  f && /^# ---------- (1e|2)\./ { exit }
   f { print }
 ' "$HOOK")
 [ -n "$BLOQUE" ] || { echo "no encuentro la sección 1d en $HOOK" >&2; exit 2; }

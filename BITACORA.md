@@ -11,6 +11,59 @@ Formato: `## AAAA-MM-DD — [dispositivo] titular`
 
 ---
 
+## 2026-11-23 — [PC Nuevo] Sección 1e del arranque: corre los dos `--comprobar` de flota y avisa si fallan
+
+**Por qué:** el 23-nov `config/LIZAR.md` llevaba 4 días pasado de su tope de tamaño y el
+`AGENTS.md` de Codex desfasado, y nadie lo vio. Los dos scripts existían y se corrían a mano.
+
+**Qué hace** (`hooks/sessionstart-leer.sh`, entre la 1d y la 2): ejecuta
+`estado-lizar.sh --comprobar` y `generar-agents-codex.sh --comprobar`, con timeout y dentro del
+presupuesto de tiempo. **Calla solo si el script sale con 0 Y dice «AL DÍA»**. Si no, abre un
+aviso `=== NO PASA: … ===` (el script dice que no: salida 1-123, con sus palabras, hasta 6
+líneas) o `=== NO SE PUDO COMPROBAR: … ===` (script ausente, 126/127, 124 de timeout, señal, o
+salida 0 sin «AL DÍA»), más la orden que lo arregla y la que repite la comprobación. Sin tiempo
+de presupuesto, lo dice en `saltado()`.
+
+**Decisiones:**
+- Los scripts se buscan **junto al CLAUDE.md canónico** de la 1d (`<repo>/scripts/`). Cero
+  variables de configuración nuevas: no hay nada que añadir a las dos `bitacora.conf` ni que
+  el comparador 2c tenga que avisar. Sin canónico configurado, la sección calla como la 1d.
+- **Codex se salta sin avisar si no existe la carpeta de su `AGENTS.md`** (máquina sin Codex:
+  el PC viejo). Ahí el aviso sería permanente y sin arreglo posible, y un aviso que no se
+  puede atender entrena a ignorarlos todos.
+- Acoplamiento asumido: depende del literal «AL DÍA» que imprimen los dos scripts. Si alguien
+  lo cambia, el hook avisa «no dijo AL DÍA» (falla ruidoso, no callado).
+
+**Prueba:** `scripts/probar-1e-comprobaciones.sh` (43 casos, ~1 min en Git Bash): copia temporal
+de flota con los scripts reales, rotos de uno en uno (LIZAR.md pasado de tope, bloque económico
+caducado, falta el import, AGENTS.md editado a mano o ausente, script ausente / vaciado / 127 /
+colgado, delimitador del sobre en la salida, 500 líneas de salida, sin presupuesto) y el hook
+entero con HOME falso. **Se mutó el hook ocho veces** (quitar el «AL DÍA», dejar pasar 124,
+quitar el saneado, quitar el recorte, apagar Codex, ignorar salida 1, borrar el `case` de las
+pistas, cruzar las pistas 1 y 2) y el banco cazó las ocho.
+`probar-1d-deriva.sh` acotaba su bloque hasta «2.»: ahora hasta «1e|2», o habría extraído la 1e.
+Coste medido de los dos scripts: ~1,5 s por arranque en esta máquina.
+
+**Revisión (`silent-failure-hunter` + `auditor`), lo que salió y qué se hizo:**
+- **Real y grave, arreglado:** el hook salía con 0 bytes si `SALIDA` estaba vacía aunque `DEGRADADO`
+  no (la 1e sin presupuesto de tiempo se leía como arranque limpio; la 1d igual). Ahora
+  `[ -z "$SALIDA" ] && [ -z "$DEGRADADO" ] && exit 0`. Casos 15a/15b, en rojo antes del arreglo.
+- `CODEX_AGENTS_MD` definida en la conf (sin `export`) hacía que el título nombrara un fichero y el
+  script comprobara otro: ahora se pasa explícita al hijo (caso 16, rojo antes). Además `timeout -k 2`
+  y pista propia para la salida 3 de `estado-lizar.sh`.
+- El banco no probaba qué pista se elige y dependía del `LIZAR.md` vivo (239 líneas + 60 > 280):
+  ahora una aserción por pista con texto exclusivo, y el caso 2 añade 400 líneas.
+- El caso 12 era vacuo (`${CANON:-…}` trata «vacío» como «sin definir»): ahora `${CANON-…}`.
+- **Decisión abierta, NO tocada:** la 1e es la única sección con nombres de LIZAR en un hook que
+  se declara sin nada de ninguna organización. Alternativa: una lista de comprobadores en la conf
+  (habría que ponerla en las dos `bitacora.conf`). Se queda como está por ser repo de uso propio;
+  la cabecera de la sección lo dice.
+- **Límites conocidos:** según `LIZAR.md` §2 Codex solo está en el PC Nuevo (no comprobado en el PC viejo), así que allí esa comprobación no corre si falta `~/.codex` (si se
+  borra `~/.codex` en el PC Nuevo, se apaga sin rastro). El bloque económico caduca el 5-dic-2026
+  (marca del 5-nov + 30 días) y desde entonces avisará en cada arranque hasta regenerarlo.
+
+---
+
 ## 2026-11-07 — [PC viejo] Los dos hooks lentos: no era el ssh. Caché en el arranque y cálculo en segundo plano en el aviso de contexto
 
 **Medido, no supuesto** (traza con `PS4` y `$EPOCHREALTIME` sobre el hook real, PC viejo):

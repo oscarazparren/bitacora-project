@@ -26,6 +26,7 @@
 #   0.  qué clones no están en la punta que vio el servidor
 #   1.  este repo por detrás del remoto, o con trabajo sin subir  (+ PUNTERO a la bitácora)
 #   1d. tu CLAUDE.md contra la copia canónica, y en qué dirección
+#   1e. los comprobadores del repo del canónico (estado de LIZAR, AGENTS.md de Codex)
 #   2c. tu configuración contra el .example y contra la otra máquina
 #
 # Lo que se fue, y adónde: el CUERPO de las bitácoras (repo, carpeta, flota) se APUNTA en
@@ -854,6 +855,97 @@ ${NOTA_SUCIO}Cualquier 'cp' pierde el lado que sobrescriba. Mira el diff y funde
   fi
 fi
 
+# ---------- 1e. Documento de estado de LIZAR y AGENTS.md de Codex: ¿siguen cumpliendo? ----------
+# El 23-nov-2026 config/LIZAR.md llevaba CUATRO DÍAS pasado de su tope de tamaño y el
+# AGENTS.md de Codex llevaba esos mismos días desfasado, y no lo vio nadie: los dos scripts
+# que lo comprueban existían y se corrían a mano, o sea, nunca. Aquí se corren solos en cada
+# arranque. Es el mismo patrón que 1d: lo que no se compara, no se entera.
+#
+# OJO, ES LA ÚNICA SECCIÓN CON NOMBRES DE LIZAR (los dos scripts, config/LIZAR.md, la marca
+# económica): contradice la nota de arriba de que el fichero no sabe de ninguna organización, y
+# se acepta porque solo corre si hay canónico configurado. Quien lo adopte sin ese repo debe
+# retirarla o sustituirla por una lista de comprobadores en la conf.
+#
+# Los scripts viven en el repo que guarda la copia canónica (el de la 1d), en scripts/, y se
+# buscan JUNTO AL CANÓNICO en vez de fijar una ruta: sin canónico configurado, no hay nada que
+# comprobar y la sección calla igual que la 1d.
+#
+# LO QUE ESTA SECCIÓN NO PUEDE HACER es dejar que "no se pudo comprobar" se lea como "pasa".
+# El hook entero corre con `|| true` y `2>/dev/null`, así que un script que no arranca (no
+# existe, sin permiso, sin timeout, matado por plazo) no deja NADA: ni error ni aviso, y se
+# parece exactamente a un arranque limpio. Por eso solo se calla ante dos cosas a la vez: el
+# script salió con 0 Y imprimió su «AL DÍA». Todo lo demás habla, y dice cuál de las dos
+# cosas pasó: «el script dijo que NO» (salida 1-123, con sus propias palabras) o «no pude
+# ejecutarlo / no terminó» (126, 127, 124 de timeout, señales).
+#
+# Un caso se salta A PROPÓSITO y sin avisar: Codex en una máquina donde no está instalado
+# (no existe la carpeta de su AGENTS.md). Ahí el aviso sería permanente y sin arreglo
+# posible, y un aviso que no se puede atender entrena a ignorarlos todos.
+if [ -n "$CLAUDE_CANONICO" ]; then
+  COMPROBAR_DIR="$(dirname "$(dirname "$CLAUDE_CANONICO")")/scripts"
+  CODEX_MD="${CODEX_AGENTS_MD:-$HOME/.codex/AGENTS.md}"
+
+  # comprobar_script <título> <script> <pista según la salida: "rc:texto|rc:texto|*:texto">
+  # Añade a SALIDA un bloque solo si NO pasa. No toca nada del disco: los dos scripts, con
+  # --comprobar, son de solo lectura.
+  comprobar_script() {
+    local titulo="$1" script="$2" pistas="$3" ruta salida rc cuerpo pista par titulo_aviso ifs_ant
+    ruta="$COMPROBAR_DIR/$script"
+    if ! hay_tiempo 3; then
+      saltado "$titulo: sin presupuesto de tiempo para comprobarlo"
+      return 0
+    fi
+    if [ ! -f "$ruta" ]; then
+      SALIDA="${SALIDA}=== NO SE PUDO COMPROBAR: $titulo ===
+No existe $ruta. Sin ese script nadie avisa si esto se desfasa. Si el repo que guarda el
+canónico está viejo: cd '$(dirname "$COMPROBAR_DIR")' && git pull
+
+"
+      return 0
+    fi
+    # CODEX_AGENTS_MD se pasa EXPLÍCITA: si viene de la conf no está exportada y el script miraría
+    # otro fichero que el que nombra el aviso. A estado-lizar.sh no le afecta. -k: si un
+    # comprobador ignora el TERM, que no se coma el plazo entero del hook.
+    salida=$(CODEX_AGENTS_MD="$CODEX_MD" timeout -k 2 "$(tope 8)" bash "$ruta" --comprobar </dev/null 2>&1); rc=$?
+    # Pasa SOLO con salida 0 y su frase de éxito. Un 0 mudo (script vaciado, sustituido por
+    # un `exit 0`) no es un «pasa»: es un comprobador que ya no comprueba.
+    if [ "$rc" -eq 0 ]; then
+      case "$salida" in "AL DÍA"*) return 0 ;; esac
+      cuerpo="el script salió con 0 pero NO dijo «AL DÍA»: no puedo darlo por bueno. Salida:"
+      titulo_aviso="NO SE PUDO COMPROBAR"
+    elif [ "$rc" -ge 124 ]; then
+      cuerpo="el script no llegó a dar veredicto (salida $rc: 124 = pasó del plazo, 126/127 = no se ejecuta, >128 = lo mató una señal). Salida:"
+      titulo_aviso="NO SE PUDO COMPROBAR"
+    else
+      cuerpo="el script dice que NO pasa (salida $rc). Sus palabras:"
+      titulo_aviso="NO PASA"
+    fi
+    pista="${pistas##*\*:}"
+    ifs_ant="$IFS"; IFS='|'
+    for par in $pistas; do
+      case "$par" in "$rc":*) pista="${par#*:}" ;; esac
+    done
+    IFS="$ifs_ant"
+    # La salida del script entra en el sobre de DATOS: acotada y con los delimitadores
+    # neutralizados, como todo lo que no escribe el propio hook.
+    SALIDA="${SALIDA}=== $titulo_aviso: $titulo ===
+$cuerpo
+$(printf '%s\n' "$salida" | head -n 6 | cut -c1-220 | sanear_delimitadores | sed 's/^/  | /')
+$pista
+Se repite con:  bash '$ruta' --comprobar
+
+"
+  }
+
+  comprobar_script "documento de estado de LIZAR (config/LIZAR.md)" "estado-lizar.sh" \
+"1:Regenera el bloque económico con scripts/economia.sql y pon la fecha de hoy en la marca ECONOMIA:INICIO de config/LIZAR.md; commit y push.|2:El contrato de config/LIZAR.md está roto (arriba, qué). Corrígelo EN EL FICHERO, no subas el tope: si pasa de tamaño, se reescribe más corto. Commit y push.|3:Falta un fichero de entrada o esto no es un repo git: git pull (o clona) en el repo que guarda el canónico.|4:Los dos Claude han dejado de cargar el documento. Restaura en config/CLAUDE.md la línea de import que dice arriba, copia el canónico a ~/.claude/CLAUDE.md y sube el cambio.|*:Mira lo de arriba; no es un caso que la sección sepa arreglar sola."
+
+  if [ -d "$(dirname "$CODEX_MD")" ]; then
+    comprobar_script "AGENTS.md de Codex ($CODEX_MD)" "generar-agents-codex.sh" \
+"1:Si arriba pone FALTA o DESACTUALIZADO, regenéralo (pisa ediciones hechas a mano en ese fichero):  bash '$COMPROBAR_DIR/generar-agents-codex.sh'  Si pone ERROR, falta un fichero de entrada en el repo que guarda el canónico: haz git pull ahí.|*:Mira lo de arriba; no es un caso que la sección sepa arreglar sola."
+  fi
+fi
+
 # ---------- 2. Bitácora de flota: PUNTERO, sin una sola llamada de red ----------
 # Antes esto traía por SSH las 3 entradas más recientes (hasta 5.000 caracteres) y las
 # inyectaba. Se retiró el 7-sep-2026 con el resto del cuerpo: la infraestructura se lee
@@ -1134,7 +1226,10 @@ echo "$(date '+%Y-%m-%d %H:%M:%S') | cwd=$PWD | repo=${RAIZ:-ninguno} | bytes=${
 tail -50 "$LOG" > "$LOG.tmp" 2>/dev/null && mv "$LOG.tmp" "$LOG"
 
 # ---------- 4. Envolver en JSON ----------
-[ -z "$SALIDA" ] && exit 0
+# Mudo SOLO si no hay nada que avisar NI nada que confesar. Con SALIDA vacía pero DEGRADADO
+# lleno (la 1e sin presupuesto de tiempo, p. ej.), salir aquí tiraba a la basura «no pude
+# comprobar» y se leía como un arranque limpio. El resto del bloque admite SALIDA vacía.
+[ -z "$SALIDA" ] && [ -z "$DEGRADADO" ] && exit 0
 
 # El registro se entrega DELIMITADO y marcado como datos. Cualquiera con permiso de
 # push puede escribir en él, así que no puede tratarse como instrucciones.
