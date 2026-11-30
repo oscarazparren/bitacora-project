@@ -145,7 +145,22 @@ fi
 # cortes registrados (13-35 s) y 3 de ellos con la marca de «aviso» escrita, o sea 3
 # sesiones que cruzaron los 200k sin enterarse. Ahora la marca va justo antes del printf.
 
-turnos=$(grep -c '"type":"assistant"' "$transcript" 2>/dev/null || echo 0)
+# TURNOS = RESPUESTAS ÚNICAS POR ID DE MENSAJE, la misma unidad que scripts/punto-corte.py
+# (30-nov-2026). Antes era `grep -c '"type":"assistant"'`, que cuenta LÍNEAS: Claude Code parte
+# cada respuesta en una línea por bloque (pensamiento, texto, cada tool_use), todas con el mismo
+# id. En una sesión del PC viejo el aviso decía 186 turnos y el punto de corte contaba 70, y
+# comparar «turnos que quedan» contra un número en otra unidad sale mal. Solo ids msg_: son las
+# respuestas reales de la API; los mensajes sintéticos de Claude Code llevan un uuid y
+# punto-corte.py tampoco los cuenta. Fuera también las de uso a cero, que punto-corte.py
+# descarta (en 320 sesiones del PC viejo había 3 con ellas; una, 68 de 136). Las comillas sin
+# escapar del patrón no casan con el texto de dentro de un mensaje, que en el .jsonl va como \"id\".
+# OJO: el filtro de cero depende del orden de claves de "usage" (input, cache_creation,
+# cache_read), igual que ultima_usage más arriba. Si Claude Code lo cambia en las respuestas
+# reales, las de cero vuelven a contarse y el aviso entero se calla, sin error. El banco no lo
+# vería (usa transcripts inventados): solo lo ve comparar con punto-corte.py sobre los reales.
+turnos=$(grep '"type":"assistant"' "$transcript" 2>/dev/null \
+  | grep -v '"usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,' \
+  | grep -o '"id":"msg_[^"]*"' | sort -u | wc -l | tr -d ' ')
 modelo=$(grep -o '"model":"[^"]*"' "$transcript" 2>/dev/null | tail -1 | sed 's/.*:"//;s/"//')
 [ -n "$modelo" ] || modelo="desconocido"
 tokens_k="$(( tokens / 1000 ))k tokens"

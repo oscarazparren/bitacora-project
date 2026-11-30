@@ -11,6 +11,31 @@ Formato: `## AAAA-MM-DD — [dispositivo] titular`
 
 ---
 
+## 2026-11-30 — [PC viejo] El aviso de contexto contaba «turnos» en otra unidad que el punto de corte
+
+**Visto en una sesión del PC viejo:** el aviso decía 186 turnos y `punto-corte.py` contaba 70.
+`hooks/userpromptsubmit-contexto.sh` hacía `grep -c '"type":"assistant"'`, que cuenta LÍNEAS, y
+Claude Code parte cada respuesta en una línea por bloque (pensamiento, texto, cada tool_use) con el
+mismo id. El agente comparaba «turnos que quedan» contra el punto de corte con dos unidades.
+
+- **Ahora:** ids `msg_` únicos en líneas assistant, sin las de uso a cero; la misma unidad que
+  `contextos()` de `punto-corte.py` (que descarta sintéticos, que llevan uuid, y uso a cero). Sigue
+  sin jq ni node.
+- **Test:** sección nueva en `scripts/probar-hooks-rapidos.sh` (2 respuestas en 5 líneas, un
+  sintético y una de uso cero; cruza el número del aviso con el de `contextos()`). Rojo primero
+  (5 y luego 3 frente a 2), verde ahora: 27/27.
+- **Comprobado en real:** la línea literal del hook frente a `contextos()` en los 320 transcripts
+  del PC viejo, 0 diferencias (con solo el filtro de ids quedaban 3, una de 68 frente a 136, por las
+  respuestas con uso a cero). El hook instalado, de punta a punta en una sesión de 343k: JSON
+  válido, 173 turnos (con el conteo viejo, 391).
+- **Auditor:** pasa con reparos. Arreglado: la sintética del test no tenía el formato real y el
+  filtro `msg_` no lo probaba nadie (comprobado con un mutante sin ese filtro: rojo). Anotado en
+  el hook: el filtro de cero y `ultima_usage` dependen del orden de claves de `usage`; si Claude
+  Code lo cambia, el aviso se calla sin error y el banco no lo ve.
+- **Instalación:** en el PC viejo `~/.claude/settings.json` llama al hook directamente desde este
+  repo, sin copia, así que ya está activo. En el PC Nuevo debería bastar con `git pull` si su
+  `settings.json` apunta igual (sin comprobar desde aquí).
+
 ## 2026-11-30 — [PC viejo] El punto de corte salía mal por dos sitios: arranque inflado y tarifas de otro modelo
 
 **Visto en una sesión real:** con 381k de contexto el script daba «cortar solo compensa a partir de

@@ -91,6 +91,28 @@ si "el aviso sale igual, sin cifras"             'grep -q "no se pudo calcular" 
 si "y sin esperar ($MS ms)"                      '[ "$MS" -lt 5000 ]'
 rm -f "$CALC"
 
+echo "── contexto: los turnos en la unidad de punto-corte.py (30-nov-2026) ──"
+# Claude Code parte una respuesta en varias líneas "type":"assistant" (pensamiento, texto,
+# cada tool_use), todas con el mismo id de mensaje. grep -c contaba líneas: 186 frente a los 70
+# de punto-corte.py en una sesión del PC viejo. Aquí: 2 respuestas en 5 líneas, más un mensaje
+# sintético (sin petición a la API) y una respuesta con uso a cero, que punto-corte.py no cuenta
+# (en 320 sesiones del PC viejo, 3 tenían de esas: una con 68 de 136). La sintética copia el
+# formato real (usage empieza por output_tokens_details): así solo la quita el filtro msg_.
+SES_T="00000000-0000-0000-0000-000000000003"
+U='"usage":{"input_tokens":10,"cache_creation_input_tokens":1000,"cache_read_input_tokens":249000,"output_tokens":5,"output_tokens_details":{}}'
+{
+  for i in 1 2 3; do printf '{"type":"assistant","message":{"model":"claude-prueba","id":"msg_A","content":[{"type":"text","text":"parte %s con \\"id\\":\\"msg_falso\\""}],%s}}\n' "$i" "$U"; done
+  printf '{"type":"user","message":{"role":"user","content":"sigue"}}\n'
+  printf '{"type":"assistant","message":{"model":"<synthetic>","id":"5f0c1e2a-0000-0000-0000-000000000000","content":[],"usage":{"output_tokens_details":{},"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0}}}\n'
+  printf '{"type":"assistant","message":{"model":"claude-prueba","id":"msg_CERO","content":[],"usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0,"output_tokens_details":{}}}}\n'
+  for i in 1 2; do printf '{"type":"assistant","message":{"model":"claude-prueba","id":"msg_B","content":[],%s}}\n' "$U"; done
+} > "$HOME/.claude/projects/p/$SES_T.jsonl"
+reinicia; SES_GUARDA=$SES; SES=$SES_T; ctx; SES=$SES_GUARDA
+TURNOS_PY=$(python_real -c 'import importlib.util,sys; s=importlib.util.spec_from_file_location("pc",sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); print(len(m.contextos(sys.argv[2])))' "$AQUI/punto-corte.py" "$HOME/.claude/projects/p/$SES_T.jsonl" | tr -d '\r')
+si "punto-corte.py cuenta 2 respuestas ($TURNOS_PY)" '[ "$TURNOS_PY" = 2 ]'
+si "el aviso dice los mismos 2 turnos"           'grep -q "Contexto: 250k tokens, 2 turnos\." "$TMP/o"'
+rm -f "$HOME/.claude/projects/p/$SES_T.jsonl"
+
 echo "── contexto: bajo el umbral ──"
 reinicia; sed -i 's/249000/9000/' "$HOME/.claude/projects/p/$SES.jsonl"; ctx
 si "no dice nada"                                '[ ! -s "$TMP/o" ]'
