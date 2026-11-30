@@ -11,6 +11,33 @@ Formato: `## AAAA-MM-DD — [dispositivo] titular`
 
 ---
 
+## 2026-11-30 — [PC viejo] El punto de corte salía mal por dos sitios: arranque inflado y tarifas de otro modelo
+
+**Visto en una sesión real:** con 381k de contexto el script daba «cortar solo compensa a partir de
+58 turnos» y 0,08 $ por turno.
+
+- **Arranque:** era el contexto en la respuesta 15, y esa sesión ya estaba implementando (98k al
+  empezar, 283k en la 15). Ahora es `min(respuesta 15, 1,5 × respuesta 1)` y el texto dice cuándo ha
+  actuado el tope. Medido en 236 sesiones del PC viejo: respuesta 1, mediana 89k; respuesta 15, 128k;
+  proporción mediana 1,45. Descartado «contexto justo antes de la primera escritura»: en esa sesión
+  daba 214k.
+- **Tarifas, el fallo gordo:** `TARIFAS` no tenía los modelos 5.5 ni 5.2 y `tarifa_de` cogía el
+  prefijo, así que Sonnet 5.5 cobraba la lectura de caché al doble (0,20 en vez de 0,10), Opus 5.5 y
+  Fable 5.2 con precios del anterior, y Haiku 5.5 se quedaba sin tarifa. **Todo coste y punto de corte
+  de esos modelos anterior a hoy está mal.** Ahora un modelo que no está en la tabla no tiene tarifa
+  (solo se admite sufijo de fecha). Haiku 5.5 tiene dos precios según el prompt pase de 100k
+  (`TARIFAS_PROMPT_LARGO`). Fuente: la página de precios de Anthropic, leída hoy.
+- Los «otros modelos» del aviso son los 5.5; las respuestas sintéticas a cero no cuentan; en `/fast`
+  los euros salen con la tarifa rápida.
+- Con la sesión de arriba a 460k: 0,05 $ por turno y corte a partir de 19 turnos.
+- `probar-coste-auditor.sh` llevaba en rojo el caso 15 desde `8fc1b96` (el arranque dejó de llamar al
+  auditor): ya no exige la marca a ese hook.
+- **Pruebas:** banco nuevo `python scripts/probar-punto-corte.py` (13). `probar-hooks-rapidos.sh`
+  25/25, `probar-coste-auditor.sh` 15/15. `auditor`: pasa; su único hallazgo (el `/fast`), aplicado.
+- **Para la otra máquina:** nada; el hook lee los scripts del repo y el arranque lo actualiza solo.
+
+---
+
 ## 2026-11-23 — [PC Nuevo] Sección 1e del arranque: corre los dos `--comprobar` de flota y avisa si fallan
 
 **Por qué:** el 23-nov `config/LIZAR.md` llevaba 4 días pasado de su tope de tamaño y el

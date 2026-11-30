@@ -69,17 +69,23 @@
 import argparse
 import json
 import os
+import re
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
 # TARIFAS. Dólares por millón de tokens, API de primera parte, tal y como las publica
-# https://platform.claude.com/docs/en/about-claude/pricing -- consultada el 2026-09-04.
+# https://platform.claude.com/docs/en/about-claude/pricing -- consultada el 2026-11-30.
 # Se guardan las CINCO columnas publicadas en vez de derivar las de caché con los
-# multiplicadores 1,25x / 2x / 0,1x, porque hay excepciones: la lectura de caché de
-# Claude Fable 5.1 es 0,025x (0,25 $) y no 0,1x. Derivar habría multiplicado por cuatro
-# esa fila sin que nada avisara.
+# multiplicadores 1,25x / 2x / 0,1x, porque hay excepciones: la lectura de caché es
+# 0,025x en Fable y Mythos 5.1 y 5.2, y 0,05x en Opus 5.5 y Sonnet 5.5. Derivar las
+# habría multiplicado sin que nada avisara.
+#
+# UN MODELO QUE NO ESTÁ AQUÍ NO TIENE TARIFA (30-nov-2026). Antes se tomaba la del id
+# conocido que fuera prefijo, y 'claude-sonnet-5-5' cobraba como 'claude-sonnet-5': la
+# lectura de caché salió al doble durante semanas sin ningún aviso, y con ella el punto
+# de corte. Solo se admite el sufijo de fecha.
 #
 # NO cubierto a propósito, porque no aparece en estos transcripts (comprobado: los
 # 27.822 mensajes están en service_tier 'standard' y speed 'standard'): el descuento del
@@ -87,6 +93,11 @@ from pathlib import Path
 # 'us'). El modo rápido SÍ está contemplado más abajo, porque /fast se usa a diario.
 TARIFAS = {
     # id de modelo         entrada  escr.5m  escr.1h  lectura  salida
+    "claude-fable-5-2":    (8.00, 10.00, 16.00, 0.20, 40.00),
+    "claude-mythos-5-2":   (8.00, 10.00, 16.00, 0.20, 40.00),
+    "claude-opus-5-5":     (4.00, 5.00, 8.00, 0.20, 20.00),
+    "claude-sonnet-5-5":   (2.00, 2.50, 4.00, 0.10, 10.00),
+    "claude-haiku-5-5":    (0.10, 0.125, 0.20, 0.01, 0.50),
     "claude-fable-5-1":    (10.00, 12.50, 20.00, 0.25, 50.00),
     "claude-mythos-5-1":   (10.00, 12.50, 20.00, 0.25, 50.00),
     "claude-fable-5":      (10.00, 12.50, 20.00, 1.00, 50.00),
@@ -106,31 +117,42 @@ TARIFAS = {
     "claude-haiku-3-5":    (0.80, 1.00, 1.60, 0.08, 4.00),
 }
 
-# Modo rápido (/fast). Solo existe en Opus 5 y Opus 4.8, solo en la API de primera
-# parte, y factura entrada/salida a 10/50 $ en vez de 5/25. Los multiplicadores de caché
-# se aplican SOBRE esa base (1,25x / 2x / 0,1x), como dice la página de precios.
+# Modelos que cobran todo más caro cuando el prompt de la petición (entrada más caché
+# leída y escrita) pasa de un tamaño: id -> (tokens, tarifa por encima).
+TARIFAS_PROMPT_LARGO = {
+    "claude-haiku-5-5": (100_000, (0.50, 0.625, 1.00, 0.05, 2.50)),
+}
+
+# Modo rápido (/fast), solo en la API de primera parte, con su propia entrada y salida.
+# Los multiplicadores de caché de cada modelo se aplican SOBRE esa base, como dice la
+# página de precios.
 TARIFAS_RAPIDO = {
-    "claude-opus-5":   (10.00, 12.50, 20.00, 1.00, 50.00),
-    "claude-opus-4-8": (10.00, 12.50, 20.00, 1.00, 50.00),
+    "claude-fable-5-2":  (16.00, 20.00, 32.00, 0.40, 80.00),
+    "claude-mythos-5-2": (16.00, 20.00, 32.00, 0.40, 80.00),
+    "claude-opus-5-5":   (8.00, 10.00, 16.00, 0.40, 40.00),
+    "claude-opus-5":     (10.00, 12.50, 20.00, 1.00, 50.00),
+    "claude-opus-4-8":   (10.00, 12.50, 20.00, 1.00, 50.00),
 }
 
 CLASES = ("entrada", "escritura_5m", "escritura_1h", "lectura", "salida")
 
 
-def tarifa_de(modelo, veloz):
-    """Tarifa del modelo, o None si no se conoce. El id que escriben los transcripts
-    puede llevar sufijo de fecha ('claude-haiku-4-5-20251001'), así que tras fallar la
-    coincidencia exacta se busca el prefijo conocido más largo -- el más largo y no el
-    primero, para que 'claude-opus-4-5' no se coma a un futuro 'claude-opus-4-5-1'."""
-    tabla = TARIFAS_RAPIDO if veloz else TARIFAS
-    if modelo in tabla:
-        return tabla[modelo]
-    candidatos = [k for k in tabla if modelo.startswith(k)]
-    if candidatos:
-        return tabla[max(candidatos, key=len)]
+def sin_fecha(modelo):
+    """'claude-haiku-4-5-20251001' -> 'claude-haiku-4-5', el id con el que está en las tablas."""
+    return re.sub(r"-\d{8}$", "", modelo)
+
+
+def tarifa_de(modelo, veloz, prompt=0):
+    """Tarifa del modelo para una petición con ese tamaño de prompt, o None si no se conoce."""
+    nombre = sin_fecha(modelo)
     # Un modelo en modo rápido que no esté en la tabla de rápido no es "sin tarifa":
     # es un modelo normal al que /fast no se le aplica. Se valora a tarifa estándar.
-    return tarifa_de(modelo, False) if veloz else None
+    if veloz and nombre in TARIFAS_RAPIDO:
+        return TARIFAS_RAPIDO[nombre]
+    limite, larga = TARIFAS_PROMPT_LARGO.get(nombre, (None, None))
+    if limite is not None and prompt > limite:
+        return larga
+    return TARIFAS.get(nombre)
 
 
 def tokens_de_usage(usage):
@@ -337,7 +359,8 @@ def main():
             continue
         if args.hasta and r["dia"] > args.hasta:
             continue
-        r["tarifa"] = tarifa_de(r["modelo"], r["veloz"])
+        prompt = sum(r["tokens"][c] for c in CLASES if c != "salida")
+        r["tarifa"] = tarifa_de(r["modelo"], r["veloz"], prompt)
         r["coste"] = coste_de(r["tokens"], r["tarifa"])
         filtrados.append(r)
 
@@ -433,7 +456,7 @@ def main():
         salida = {
             "generado": datetime.now().astimezone().isoformat(timespec="seconds"),
             "carpeta_proyectos": str(args.carpeta_proyectos),
-            "tarifas_consultadas": "2026-09-04 platform.claude.com/docs/en/about-claude/pricing",
+            "tarifas_consultadas": "2026-11-30 platform.claude.com/docs/en/about-claude/pricing",
             "filtros": {"proyecto": args.proyecto, "desde": desde, "hasta": args.hasta},
             "descartes": descartes,
             "total": {**limpia(envoltorio)["total"], "coste_cache_read": round(coste_lectura, 6)},

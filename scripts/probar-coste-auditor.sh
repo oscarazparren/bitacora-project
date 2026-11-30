@@ -333,20 +333,20 @@ NO_REPO=$( BITACORA_CONF="$TMP/esta-conf-no-existe" bash "$AUDITOR" "$TMP/bin" 2
 espera "14 y la de 'esto no es un repo git', igual" "$MARCA" \
   "$(printf '%s\n' "$NO_REPO" | tail -1)"
 
-# LOS TRES QUE LEEN AL AUDITOR TIENEN QUE CONOCERLA. Es el mismo argumento del caso 16 del
-# banco de atribución: el auditor puede decir algo nuevo y los que le leen seguir sin
-# enterarse. Aquí duele por partida doble -- el hook tiene que EXIGIRLA para detectar el
-# truncamiento, y el sueño tiene que QUITARLA para que no se le cuele como una pendiente.
+# EL AUDITOR Y QUIEN LE LEE TIENEN QUE CONOCERLA. Es el mismo argumento del caso 16 del
+# banco de atribución: el auditor puede decir algo nuevo y el que le lee seguir sin
+# enterarse: el sueño tiene que QUITARLA para que no se le cuele como una pendiente.
+# El hook de arranque dejó de llamar al auditor el 7-sep-2026 (8fc1b96).
 RAIZ_REPO=$(cd "$AQUI/.." && pwd)
 faltan=""
-for pieza in scripts/auditar-sesiones.sh hooks/sessionstart-leer.sh scripts/sueno.sh; do
+for pieza in scripts/auditar-sesiones.sh scripts/sueno.sh; do
   grep -qF -- "$MARCA" "$RAIZ_REPO/$pieza" 2>/dev/null || faltan="$faltan $pieza"
 done
 if [ -z "$faltan" ]; then
-  printf '  ok    %s\n' "15 los 3 que leen al auditor conocen la marca de fin"; PASA=$((PASA + 1))
+  printf '  ok    %s\n' "15 el auditor y el sueño conocen la marca de fin"; PASA=$((PASA + 1))
 else
   printf '  FALLA %s\n        no la conocen:%s\n' \
-    "15 los 3 que leen al auditor conocen la marca de fin" "$faltan"
+    "15 el auditor y el sueño conocen la marca de fin" "$faltan"
   FALLA=$((FALLA + 1))
 fi
 

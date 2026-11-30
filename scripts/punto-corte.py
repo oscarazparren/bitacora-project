@@ -15,17 +15,21 @@ queda tampoco. La cuenta correcta compara el TRAMO QUE QUEDA:
 
 (el crecimiento del contexto turno a turno es el mismo en los dos lados y se cancela). Igualando:
 
-    N* = arranque × escritura_1h / ((contexto_actual − arranque) × lectura)
+    N* = arranque × escritura_1h / (contexto_actual × lectura − arranque × lectura)
 
 Si quedan más de N* turnos, cortar ahorra; si quedan menos, seguir es más barato.
 
-ARRANQUE MEDIDO, NO SUPUESTO: es el contexto de esta misma sesión en su respuesta número 15,
-cuando ya leyó CLAUDE.md, la bitácora y los documentos. Una sesión nueva en el mismo repo tiene
-que volver a leer eso mismo; el primer turno solo (~90k) lo infravalora.
+ARRANQUE MEDIDO, CON TOPE: es el contexto de esta misma sesión en su respuesta número 15, cuando
+ya leyó CLAUDE.md, la bitácora y los documentos (el primer turno solo lo infravalora), pero sin
+pasar de 1,5 veces el de su primera respuesta. El tope es del 30-nov-2026: una sesión que ya
+estaba implementando en la respuesta 15 empezó en 98k y marcaba 283k, y el corte salía a 58
+turnos en vez de 25. Medido ese día en 236 sesiones del PC viejo: la respuesta 15 es 1,45 veces
+la primera en la mediana, así que el tope deja como estaban a las normales.
+
 Con otro modelo al cortar, el arranque se paga a la tarifa del modelo nuevo y el seguir a la del
 actual: el corte es el único momento en que cambiar de modelo no añade peaje.
 
-Precios: la tabla TARIFAS de coste-sesiones.py (única fuente). Sin tarifa conocida -> no imprime
+Precios: las tablas de coste-sesiones.py (única fuente). Sin tarifa conocida -> no imprime
 nada y sale con 1 (un número inventado es peor que ninguno).
 """
 import argparse
@@ -40,11 +44,12 @@ cs = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(cs)
 
 RESPUESTA_ARRANQUE = 15
-OTROS = ("claude-sonnet-5", "claude-opus-5", "claude-haiku-4-5")
+TOPE_ARRANQUE = 1.5  # veces el contexto de la primera respuesta
+OTROS = ("claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5")
 
 
 def contextos(transcript):
-    """[(modelo, contexto)] por respuesta con uso registrado, sin repetir id de mensaje."""
+    """[(modelo, contexto, en modo rápido)] por respuesta con uso registrado, sin repetir id de mensaje."""
     vistos, filas = set(), []
     with open(transcript, encoding="utf-8") as f:
         for linea in f:
@@ -58,7 +63,9 @@ def contextos(transcript):
                 continue
             vistos.add(msg.get("id"))
             ctx = u.get("input_tokens", 0) + u.get("cache_creation_input_tokens", 0) + u.get("cache_read_input_tokens", 0)
-            filas.append((msg.get("model") or "", ctx))
+            # los mensajes sintéticos de Claude Code no son peticiones a la API y vienen a cero
+            if ctx and msg.get("model") != "<synthetic>":
+                filas.append((msg.get("model") or "", ctx, u.get("speed") == "fast"))
     return filas
 
 
@@ -84,29 +91,37 @@ def main():
     filas = contextos(ruta)
     if len(filas) < RESPUESTA_ARRANQUE + 1:
         return 1
-    modelo, actual = filas[-1]
-    arranque = filas[RESPUESTA_ARRANQUE - 1][1]
-    t = cs.tarifa_de(modelo, False)
-    if not t or actual <= arranque:
+    modelo, actual, veloz = filas[-1]
+    medido = filas[RESPUESTA_ARRANQUE - 1][1]
+    arranque = min(medido, int(filas[0][1] * TOPE_ARRANQUE))
+    aqui = cs.tarifa_de(modelo, veloz, actual)
+    nuevo = cs.tarifa_de(modelo, veloz, arranque)
+    if not aqui or not nuevo or actual <= arranque:
         return 1
-    lectura, escr1h = t[3] / 1e6, t[2] / 1e6
 
-    turno_aqui = actual * lectura
-    n_mismo = arranque * escr1h / ((actual - arranque) * lectura)
+    turno_aqui = actual * aqui[3] / 1e6
+    ahorro = turno_aqui - arranque * nuevo[3] / 1e6
+    if ahorro <= 0:
+        return 1
+    origen = f"arranque medido en esta sesión: {arranque // 1000}k"
+    if arranque < medido:
+        origen = (f"arranque estimado: {arranque // 1000}k, con tope de {str(TOPE_ARRANQUE).replace('.', ',')} veces "
+                  f"la primera respuesta; en la {RESPUESTA_ARRANQUE} ya iban {medido // 1000}k de trabajo")
     partes = [
-        f"contexto {actual // 1000}k con {cs.corto(modelo) if hasattr(cs, 'corto') else modelo}: "
-        f"cada turno más aquí ≈ {euros(turno_aqui)}",
-        f"abrir chat nuevo con el mismo modelo ≈ {euros(arranque * escr1h)} de arranque "
-        f"(arranque medido en esta sesión: {arranque // 1000}k) y luego ≈ {euros(arranque * lectura)} por turno",
-        f"CORTAR SOLO COMPENSA SI QUEDAN MÁS DE {round(n_mismo)} TURNOS de trabajo en este repo",
+        f"contexto {actual // 1000}k con {modelo}: cada turno más aquí ≈ {euros(turno_aqui)}",
+        f"abrir chat nuevo con el mismo modelo ≈ {euros(arranque * nuevo[2] / 1e6)} de arranque "
+        f"({origen}) y luego ≈ {euros(arranque * nuevo[3] / 1e6)} por turno",
+        f"CORTAR SOLO COMPENSA SI QUEDAN MÁS DE {round(arranque * nuevo[2] / 1e6 / ahorro)} TURNOS "
+        "de trabajo en este repo",
     ]
     for otro in OTROS:
-        if modelo.startswith(otro):
+        if cs.sin_fecha(modelo) == otro:
             continue
-        to = cs.tarifa_de(otro, False)
-        ahorro = turno_aqui - arranque * to[3] / 1e6
-        if ahorro > 0:
-            partes.append(f"cortando y pasando a {otro}: compensa a partir de {round(arranque * to[2] / 1e6 / ahorro)} turnos")
+        to = cs.tarifa_de(otro, False, arranque)
+        ahorro_otro = turno_aqui - arranque * to[3] / 1e6
+        if ahorro_otro > 0:
+            partes.append(f"cortando y pasando a {otro}: compensa a partir de "
+                          f"{round(arranque * to[2] / 1e6 / ahorro_otro)} turnos")
     print("; ".join(partes) + ".")
     return 0
 
