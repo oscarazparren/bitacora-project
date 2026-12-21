@@ -76,10 +76,10 @@ from pathlib import Path
 
 # ---------------------------------------------------------------------------
 # TARIFAS. Dólares por millón de tokens, API de primera parte, tal y como las publica
-# https://platform.claude.com/docs/en/about-claude/pricing -- consultada el 2026-11-30.
+# https://platform.claude.com/docs/en/about-claude/pricing -- consultada el 2026-12-21.
 # Se guardan las CINCO columnas publicadas en vez de derivar las de caché con los
 # multiplicadores 1,25x / 2x / 0,1x, porque hay excepciones: la lectura de caché es
-# 0,025x en Fable y Mythos 5.1 y 5.2, y 0,05x en Opus 5.5 y Sonnet 5.5. Derivar las
+# 0,025x en Fable y Mythos 5.1 y 5.2, y 0,05x en Opus y Sonnet 5.5 y 5.6. Derivar las
 # habría multiplicado sin que nada avisara.
 #
 # UN MODELO QUE NO ESTÁ AQUÍ NO TIENE TARIFA (30-nov-2026). Antes se tomaba la del id
@@ -95,6 +95,8 @@ TARIFAS = {
     # id de modelo         entrada  escr.5m  escr.1h  lectura  salida
     "claude-fable-5-2":    (8.00, 10.00, 16.00, 0.20, 40.00),
     "claude-mythos-5-2":   (8.00, 10.00, 16.00, 0.20, 40.00),
+    "claude-opus-5-6":     (4.00, 5.00, 8.00, 0.20, 20.00),
+    "claude-sonnet-5-6":   (2.00, 2.50, 4.00, 0.10, 10.00),
     "claude-opus-5-5":     (4.00, 5.00, 8.00, 0.20, 20.00),
     "claude-sonnet-5-5":   (2.00, 2.50, 4.00, 0.10, 10.00),
     "claude-haiku-5-5":    (0.10, 0.125, 0.20, 0.01, 0.50),
@@ -125,7 +127,7 @@ TARIFAS_PROMPT_LARGO = {
 
 # Modo rápido (/fast), solo en la API de primera parte, con su propia entrada y salida.
 # Los multiplicadores de caché de cada modelo se aplican SOBRE esa base, como dice la
-# página de precios.
+# página de precios. Opus 5.6 no está: en la API de primera parte no tiene modo rápido.
 TARIFAS_RAPIDO = {
     "claude-fable-5-2":  (16.00, 20.00, 32.00, 0.40, 80.00),
     "claude-mythos-5-2": (16.00, 20.00, 32.00, 0.40, 80.00),

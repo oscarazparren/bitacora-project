@@ -11,6 +11,12 @@ Formato: `## AAAA-MM-DD — [dispositivo] titular`
 
 ---
 
+## 2026-12-21 — [PC viejo] Tarifas de Opus 5.6 y Sonnet 5.6
+
+Un modelo sin tarifa deja callado el punto de corte, así que las sesiones en 5.6 se quedaban sin aviso. Añadidos los dos
+en `coste-sesiones.py` (mismos precios que los 5.5, página de precios del 21-dic) y en `OTROS` de `punto-corte.py`.
+Opus 5.6 no va en `TARIFAS_RAPIDO`: en la API de primera parte no tiene modo rápido.
+
 ## 2026-11-30 — [PC viejo] El aviso de contexto contaba «turnos» en otra unidad que el punto de corte
 
 **Visto en una sesión del PC viejo:** el aviso decía 186 turnos y `punto-corte.py` contaba 70.

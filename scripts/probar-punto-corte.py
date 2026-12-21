@@ -77,10 +77,10 @@ class Arranque(unittest.TestCase):
         self.assertEqual((codigo, texto), (1, ""))
 
     def test_los_otros_modelos_son_los_actuales_y_no_el_que_ya_se_usa(self):
-        _, texto = correr("punto-corte.py", sesion(100_000, 130_000, 400_000, "claude-opus-5-5"))
-        self.assertIn("pasando a claude-sonnet-5-5", texto)
+        _, texto = correr("punto-corte.py", sesion(100_000, 130_000, 400_000, "claude-opus-5-6"))
+        self.assertIn("pasando a claude-sonnet-5-6", texto)
         self.assertIn("pasando a claude-haiku-5-5", texto)
-        self.assertNotIn("pasando a claude-opus-5-5", texto)
+        self.assertNotIn("pasando a claude-opus-5-6", texto)
 
     def test_haiku_5_5_se_valora_por_el_tramo_de_su_arranque(self):
         # arranque 130k > 100k: escritura 1h a 1,00 y lectura a 0,05, igual que seguir con 300k
@@ -101,10 +101,12 @@ class Arranque(unittest.TestCase):
 
 
 class Tarifas(unittest.TestCase):
-    # (entrada, escritura 5m, escritura 1h, lectura, salida): platform.claude.com, 30-nov-2026
+    # (entrada, escritura 5m, escritura 1h, lectura, salida): platform.claude.com, 21-dic-2026
     PUBLICADAS = {
         "claude-fable-5-2": (8.00, 10.00, 16.00, 0.20, 40.00),
         "claude-mythos-5-2": (8.00, 10.00, 16.00, 0.20, 40.00),
+        "claude-opus-5-6": (4.00, 5.00, 8.00, 0.20, 20.00),
+        "claude-sonnet-5-6": (2.00, 2.50, 4.00, 0.10, 10.00),
         "claude-opus-5-5": (4.00, 5.00, 8.00, 0.20, 20.00),
         "claude-sonnet-5-5": (2.00, 2.50, 4.00, 0.10, 10.00),
         "claude-haiku-5-5": (0.10, 0.125, 0.20, 0.01, 0.50),
@@ -118,7 +120,7 @@ class Tarifas(unittest.TestCase):
                 self.assertEqual(cs.tarifa_de(modelo, False), tarifa)
 
     def test_un_modelo_nuevo_no_hereda_la_tarifa_de_uno_con_nombre_parecido(self):
-        for modelo in ("claude-opus-5-9", "claude-sonnet-5-6", "claude-fable-5-3", "claude-opus-5-5-mini"):
+        for modelo in ("claude-opus-5-9", "claude-sonnet-5-9", "claude-fable-5-3", "claude-opus-5-5-mini"):
             with self.subTest(modelo):
                 self.assertIsNone(cs.tarifa_de(modelo, False))
                 self.assertIsNone(cs.tarifa_de(modelo, True))

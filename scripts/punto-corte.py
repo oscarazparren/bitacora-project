@@ -45,7 +45,7 @@ _spec.loader.exec_module(cs)
 
 RESPUESTA_ARRANQUE = 15
 TOPE_ARRANQUE = 1.5  # veces el contexto de la primera respuesta
-OTROS = ("claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5")
+OTROS = ("claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5")
 
 
 def contextos(transcript):
